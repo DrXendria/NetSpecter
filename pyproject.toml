@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netspecter"
+version = "2.1.0"
+description = "An integrated real-time IDS/IPS architecture with automated response for resource-constrained networks."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Gökhan Uçkan", email = "" },
+  { name = "Emir Cica", email = "emircica.ec@gmail.com" },
+  { name = "E. Oğuzay", email = "" },
+]
+keywords = ["ids", "ips", "suricata", "raspberry-pi", "iptables", "network-security", "iot"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Security",
+  "Topic :: System :: Networking :: Firewalls",
+  "Topic :: System :: Networking :: Monitoring",
+]
+dependencies = [
+  "flask>=3.0",
+  "flask-socketio>=5.3",
+  "requests>=2.31",
+  "mysqlclient>=2.2",
+  "reportlab>=4.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/DrXendria/NetSpecter"
+Repository = "https://github.com/DrXendria/NetSpecter"
+Issues = "https://github.com/DrXendria/NetSpecter/issues"
+
+[project.scripts]
+netspecter = "netspecter.cli.launcher:main"
+netspecter-manager = "netspecter.cli.manager:main"
+netspecter-engine = "netspecter.core.engine:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"netspecter.web" = ["templates/*.html"]

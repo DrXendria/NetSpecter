@@ -1,0 +1,16 @@
+[Unit]
+Description=NetSpecter IDS/IPS Engine
+After=network.target mariadb.service mysql.service
+Wants=mariadb.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/netspecter
+Environment=PYTHONPATH=/opt/netspecter/src
+ExecStart=/usr/bin/python3 -m netspecter.core.engine
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

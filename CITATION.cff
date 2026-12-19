@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+title: "NetSpecter: An Integrated Real-Time IDS/IPS Architecture with Automated Response for Resource-Constrained Networks"
+message: "If you use NetSpecter in your research or work, please cite it using the metadata below."
+type: software
+version: "2.1.0"
+date-released: "2026-11-14"
+license: MIT
+repository-code: "https://github.com/DrXendria/NetSpecter"
+keywords:
+  - intrusion-detection-system
+  - intrusion-prevention-system
+  - suricata
+  - raspberry-pi
+  - iptables
+  - transparent-bridge
+  - iot-security
+authors:
+  - family-names: "Uçkan"
+    given-names: "Gökhan"
+    affiliation: "Pamukkale University, Department of Computer Engineering"
+  - family-names: "Cica"
+    given-names: "Emir"
+    email: "emircica.ec@gmail.com"
+    affiliation: "Pamukkale University, Department of Computer Engineering"
+  - family-names: "Oğuzay"
+    given-names: "E."
+    affiliation: "Maltepe University, Computer Technology"

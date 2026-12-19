@@ -1,10 +1,10 @@
-# 🛡️ NetSpecter — Lightweight IDS/IPS for Raspberry Pi
+# 🛡️ NetSpecter — An Integrated Real-Time IDS/IPS Architecture for Resource-Constrained Networks
 
-**English** | [Türkçe](README.tr.md)
+**English** | [Türkçe](docs/README.tr.md)
 
-NetSpecter is a real-time **Intrusion Detection & Prevention System (IDS/IPS)** built for the Raspberry Pi (and any Debian/Ubuntu-based Linux host). It combines the **Suricata** inspection engine with a Python decision layer that classifies alerts and automatically blocks attackers using **iptables / ip6tables**. Every event is stored in **MySQL / MariaDB** and surfaced through a live **web dashboard**, a colored **terminal event stream**, **Telegram notifications**, and downloadable **PDF reports**.
+NetSpecter is an open-source, real-time **Intrusion Detection & Prevention System (IDS/IPS)** engineered for the **Raspberry Pi 5** (and any Debian/Ubuntu-based Linux host). Deployed as an invisible Layer-2 transparent bridge (`br0`), it pairs the multi-threaded **Suricata 7** inspection engine with an autonomous Python decision layer that classifies alerts and enforces kernel-level blocking via **iptables / ip6tables** in **under 1 second**. Events are persisted in **MySQL / MariaDB** and surfaced through a live **web dashboard**, a color-coded **terminal event stream**, **Telegram notifications**, and downloadable **PDF reports**.
 
-> Developed as part of a graduation thesis project.
+> Companion reference implementation for *"NetSpecter: An Integrated Real-Time IDS/IPS Architecture with Automated Response for Resource-Constrained Networks"* (G. Uçkan, E. Cica, E. Oğuzay). See [CITATION.cff](CITATION.cff) for citation metadata.
 
 ---
 
@@ -25,6 +25,7 @@ NetSpecter is a real-time **Intrusion Detection & Prevention System (IDS/IPS)** 
 - [Testing](#-testing)
 - [Troubleshooting](#-troubleshooting)
 - [Security Notes](#-security-notes)
+- [Citation](#-citation)
 - [License](#-license)
 
 ---
@@ -35,16 +36,16 @@ NetSpecter is a real-time **Intrusion Detection & Prevention System (IDS/IPS)** 
 |---|---|---|
 | 🔍 | **Real-time detection** | Suricata with the Emerging Threats ruleset (48,000+ rules) inspects live network traffic |
 | 🧠 | **Unified classification** | Signatures, categories, and ports are mapped to 9 attack classes (`nmap_scan`, `brute_force_*`, `dos_attack`, `exploit`, `malware`, `web_attack`, `info_leak`) |
-| 🚫 | **Automatic IPv4 & IPv6 blocking** | Offending IPs are logged and dropped in a dedicated `IDS_IPS` chain (`iptables` + `ip6tables`) with duplicate-rule prevention |
-| ⏱️ | **Threshold & duration logic** | Brute-force classes require N alerts within a time window before blocking; supports both manual-unblock persistence and timed expiration |
+| 🚫 | **Automatic IPv4 & IPv6 blocking** | Offending IPs are logged and dropped in a dedicated `IDS_IPS` chain (`iptables` + `ip6tables`) with `br_netfilter` transparent-bridge support and duplicate jump/rule prevention |
+| ⏱️ | **Threshold & duration logic** | Configurable sliding-window thresholds in `config.py` for brute-force classes; supports both manual-unblock persistence and timed expiration |
 | 🧾 | **Protocol anomaly blocking** | Suricata `applayer`, `decode`, and `stream` anomalies trigger automatic blocks |
-| 🛡️ | **Two-level whitelist** | Static whitelist in `config.py` + live dynamic whitelist in MySQL (managed via Dashboard or CLI) |
-| 💾 | **Persistent state** | Alerts, blocks, and whitelist entries are stored in MySQL/MariaDB and re-applied on service startup |
-| 📊 | **Web dashboard** | Flask + Socket.IO: live alert feed, attack distribution chart, 24h timeline, one-click unblock, and whitelist management |
-| 🔐 | **Hardened authentication** | Salted `PBKDF2-HMAC-SHA256` (200k iterations) password hashes, login rate-limiting, `HttpOnly`/`SameSite=Lax` sessions |
-| 🌐 | **TR / EN interface** | Instant Turkish / English language switcher on the login and dashboard pages |
-| 📱 | **Telegram bot** | Real-time alerts for high-severity events (`sev 1–2`) and coordinated DDoS attacks (with per-IP cooldown) |
-| 📄 | **PDF & JSON reports** | One-click daily security summary PDF, per-IP forensic PDF report, and hourly JSON snapshots |
+| 🛡️ | **Two-level whitelist** | Static whitelist in `config.py` + cached dynamic whitelist in MySQL (managed via Dashboard or CLI); whitelisting an IP immediately unblocks it |
+| 💾 | **Persistent state** | Alerts, blocks, whitelist entries, and DDoS bursts (`ddos_events`) are stored in MySQL/MariaDB and active blocks are re-applied on startup |
+| 📊 | **Web dashboard** | Flask + authenticated Socket.IO: XSS-safe live alert feed, attack distribution chart, chronological 24h timeline, one-click unblock, and whitelist management |
+| 🔐 | **Hardened authentication** | Salted `PBKDF2-HMAC-SHA256` (200k iterations) password hashes with auto-migration, login rate-limiting, `HttpOnly`/`SameSite=Lax` sessions, authenticated WebSockets |
+| 🌐 | **Auto-locale TR / EN** | Automatically runs in **Turkish** on Turkish OS locales (`tr_*`) and **English** on all other systems — with an interactive **TR / EN** switch across Web UI, PDF reports, Telegram bot, and CLI (`--lang en\|tr`) |
+| 📱 | **Telegram bot** | HTML-escaped real-time alerts for high-severity events (`sev 1–2`) and coordinated DDoS bursts (persisted to `ddos_events`, with per-IP cooldown and TR/EN localization) |
+| 📄 | **PDF & JSON reports** | Bilingual (EN / TR) daily security summary PDF, per-IP forensic PDF report (IPv4 & IPv6, with safe Helvetica font fallback), and hourly JSON snapshots |
 | 🖥️ | **One-command launch** | `sudo netspecter` starts the service, dashboard, and Telegram bot, then attaches to a live colored event stream |
 | ♻️ | **Self-maintenance** | Automatic Suricata rule updates every 24h (`SIGUSR2` live reload), process watchdog, DB sync every 10s, and logrotate |
 
@@ -54,40 +55,40 @@ NetSpecter is a real-time **Intrusion Detection & Prevention System (IDS/IPS)** 
 
 ```
                          ┌────────────────────────┐
-                         │     sudo netspecter    │  (netspecter_cli.py)
+                         │     sudo netspecter    │  (cli/launcher.py)
                          └───┬─────────┬────────┬─┘
                              │         │        │
              systemd service │         │        │ background processes
                              ▼         ▼        ▼
 ┌───────────────────────────────┐ ┌──────────┐ ┌──────────────┐
-│ ids_ips.py  (orchestrator)    │ │dashboard │ │ telegram_bot │
-│  ├─ starts & watches Suricata │ │  .py     │ │     .py      │
-│  ├─ monitor.py  (classifier)  │ │ :5000    │ │              │
-│  ├─ blocker.py  (ip[6]tables) │ └────┬─────┘ └──────┬───────┘
+│ core/engine.py (orchestrator) │ │ web/     │ │notifications/│
+│  ├─ starts & watches Suricata │ │ app.py   │ │ telegram_bot │
+│  ├─ core/monitor.py (classify)│ │ :5000    │ │     .py      │
+│  ├─ core/blocker.py (iptables)│ └────┬─────┘ └──────┬───────┘
 │  └─ periodic jobs & DB sync   │      │              │
 └──────┬─────────────────┬──────┘      │              │
-       │ tail            │ read/write  │ tail + R/W   │ tail
+       │ tail            │ read/write  │ tail + R/W   │ tail + write
        ▼                 ▼             ▼              ▼
-┌──────────────────┐  ┌───────────────────────┐  ┌──────────────────┐
-│ Suricata         │  │ MySQL  (netspecter)   │  │ Telegram Bot API │
-│ eve.json         │  │ alerts / blocked_ips  │  └──────────────────┘
-│ ← network traffic│  │ whitelist / users     │
-└──────────────────┘  └───────────────────────┘
-       │
+┌──────────────────┐  ┌──────────────────────────┐  ┌──────────────────┐
+│ Suricata         │  │ MySQL  (netspecter)      │  │ Telegram Bot API │
+│ eve.json         │  │ alerts / blocked_ips     │  └──────────────────┘
+│ ← network traffic│  │ whitelist / users        │
+└──────────────────┘  │ ddos_events              │
+       │              └──────────────────────────┘
        ▼
-iptables / ip6tables  INPUT & FORWARD ──► IDS_IPS chain ──► LOG + DROP <attacker-ip>
+iptables / ip6tables (br_netfilter)  INPUT & FORWARD ──► IDS_IPS chain ──► LOG + DROP <attacker-ip>
 ```
 
 ### Pipeline of a single alert
 
-1. **Capture:** Suricata inspects packets on the configured interface and appends JSON events to `/var/log/suricata/eve.json`.
-2. **Filter & Classify:** `monitor.py` tails `eve.json` (handling log rotation), filters out benign noisy signatures, and classifies the alert using `classify()`.
+1. **Capture:** Suricata inspects packets on the configured interface (e.g. `br0`, `eth0`, or `wlan0`) and appends JSON events to `/var/log/suricata/eve.json`.
+2. **Filter & Classify:** `core/monitor.py` tails `eve.json` (handling log rotation), filters out benign noisy signatures, and classifies the alert using `classify()`.
 3. **Persist Alert:** The classified alert is saved to the MySQL `alerts` table.
-4. **Evaluate Policy:** If the class action is `block` (or Suricata severity is `1` or `2`), `monitor.py` checks whether the per-IP sliding-window threshold has been reached.
-5. **Enforce Block:** `blocker.py` checks both the static (`config.py`) and dynamic (MySQL) whitelists, inserts idempotent `LOG` + `DROP` rules at the top of the `IDS_IPS` chain (`iptables` for IPv4, `ip6tables` for IPv6), and records the block in `blocked_ips`.
-6. **Notify & Visualize:** `dashboard.py` streams the event over Socket.IO to connected browsers, while `telegram_bot.py` evaluates DDoS and high-severity notification rules.
+4. **Evaluate Policy:** If the class action is `block` (or Suricata severity is `1` or `2`), `core/monitor.py` checks whether the per-IP sliding-window threshold from `config.py` has been reached.
+5. **Enforce Block:** `core/blocker.py` checks both the static (`config.py`) and cached dynamic (MySQL) whitelists, inserts idempotent `LOG` + `DROP` rules at the top of the `IDS_IPS` chain (`iptables` for IPv4, `ip6tables` for IPv6, with `br_netfilter` enabled for L2 bridged traffic), and records the block in `blocked_ips`.
+6. **Notify & Visualize:** `web/app.py` streams the event over authenticated Socket.IO connections to logged-in browsers, while `notifications/telegram_bot.py` evaluates high-severity and coordinated DDoS notification rules (persisting DDoS bursts to `ddos_events`).
 
-### Background jobs inside `ids_ips.py`
+### Background jobs inside `core/engine.py`
 
 | Job | Interval | Purpose |
 |---|---|---|
@@ -106,12 +107,12 @@ iptables / ip6tables  INPUT & FORWARD ──► IDS_IPS chain ──► LOG + DR
 - Raspberry Pi OS / Debian 12+ or Ubuntu 22.04+
 - Root privileges (`sudo`)
 
-**Software (automatically installed by `install.sh`)**
+**Software (automatically installed by `scripts/install.sh`)**
 | Component | Version / Note |
 |---|---|
 | Python | 3.10+ |
 | Suricata | 7.x + `suricata-update` |
-| Firewall | `iptables` (and `ip6tables` for IPv6) |
+| Firewall | `iptables`, `ip6tables`, and kernel `br_netfilter` (for L2 bridge filtering) |
 | Database | MariaDB / MySQL (`mariadb-server`) |
 | Python packages | `flask`, `flask-socketio`, `requests`, `mysqlclient`, `reportlab` |
 | System fonts | `fonts-dejavu-core` (for Turkish characters in PDF reports) |
@@ -144,14 +145,17 @@ DDOS_TIME_WINDOW=60
 DDOS_MIN_IPS=10
 NOTIFY_COOLDOWN=300
 
-# MySQL (install.sh auto-generates a strong password if left as CHANGE_ME)
+# Interface language: auto (Turkish on tr_* locales, English on all others) | en | tr
+NETSPECTER_LANG=auto
+
+# MySQL (scripts/install.sh auto-generates a strong password if left as CHANGE_ME)
 DB_HOST=localhost
 DB_PORT=3306
 DB_NAME=netspecter
 DB_USER=netspecter
 DB_PASSWORD=CHANGE_ME
 
-# Web Dashboard (install.sh auto-generates a password if left empty/CHANGE_ME)
+# Web Dashboard (scripts/install.sh auto-generates a password if left empty/CHANGE_ME)
 DASHBOARD_ADMIN_PASSWORD=CHANGE_ME
 FLASK_SECRET_KEY=
 ```
@@ -159,20 +163,21 @@ FLASK_SECRET_KEY=
 ### 3. Run the automated installer
 
 ```bash
-sudo bash install.sh
+sudo bash scripts/install.sh
 ```
 
-`install.sh` performs a complete setup:
+`scripts/install.sh` performs a complete setup:
 1. Installs system packages (`suricata`, `suricata-update`, `iptables`, `mariadb-server`, build headers, and `fonts-dejavu-core`).
-2. Copies all application files, templates, and `.env` to **`/opt/netspecter/`** (with `chmod 600 /opt/netspecter/.env`).
-3. Auto-detects the default network interface (e.g. `eth0` or `wlan0`) and updates `/opt/netspecter/config.py`.
-4. Enables `eve-log` (`eve.json`) in `/etc/suricata/suricata.yaml`, downloads Emerging Threats rules (`suricata-update`), and validates the config.
-5. Installs Python dependencies (`flask`, `flask-socketio`, `requests`, `mysqlclient`, `reportlab`).
-6. Starts MariaDB, provisions the `netspecter` database and user, generates random credentials if needed, and initializes all tables via `database.py`.
-7. Registers and enables **`netspecter.service`** (systemd), installs **`netspecter`** and **`netspecter-manager`** in `/usr/local/bin`, and configures `logrotate`.
+2. Copies the `src/netspecter` package, `tests/`, `requirements.txt`, and `.env` to **`/opt/netspecter/`** (with `chmod 600 /opt/netspecter/.env`).
+3. Enables and persists the `br_netfilter` kernel module (`/etc/modules-load.d/netspecter.conf`) and `net.bridge.bridge-nf-call-iptables` / `ip6tables = 1` (`/etc/sysctl.d/99-netspecter.conf`) so Layer-2 bridged traffic is filtered by `iptables`/`ip6tables`.
+4. Auto-detects the default network interface (e.g. `br0`, `eth0`, or `wlan0`) and updates `/opt/netspecter/src/netspecter/config.py`.
+5. Enables `eve-log` (`eve.json`) in `/etc/suricata/suricata.yaml`, downloads Emerging Threats rules (`suricata-update`), and validates the config.
+6. Installs Python dependencies from `requirements.txt`.
+7. Starts MariaDB, provisions the `netspecter` database and user, generates random credentials if needed, and initializes all tables via `python3 -m netspecter.storage.database`.
+8. Installs **`deploy/netspecter.service`** (systemd), **`netspecter`** and **`netspecter-manager`** in `/usr/local/bin`, and **`deploy/netspecter.logrotate`**.
 
 > [!IMPORTANT]
-> At the end of installation, `install.sh` prints the generated **Dashboard `admin` password** (also saved in `/opt/netspecter/.env` as `DASHBOARD_ADMIN_PASSWORD`).
+> At the end of installation, `scripts/install.sh` prints the generated **Dashboard `admin` password** (also saved in `/opt/netspecter/.env` as `DASHBOARD_ADMIN_PASSWORD`).
 
 ### 4. Whitelist your management IP ⚠️
 
@@ -182,13 +187,16 @@ Before starting the system on a remote machine, add your own IP to the whitelist
 sudo netspecter-manager whitelist-add 192.168.1.10 --description "My workstation"
 ```
 
-Or add it to the static whitelist in `/opt/netspecter/config.py`.
+Or add it to the static whitelist in `/opt/netspecter/src/netspecter/config.py`.
 
 ### 5. Verify the installation
 
 ```bash
-cd /opt/netspecter
-sudo python3 test_system.py
+# Offline unit tests (no root or MySQL required)
+PYTHONPATH=src python3 -m unittest discover -s tests -p "test_classifier.py" -v
+
+# Live system & iptables integration test (requires root on target host)
+sudo python3 /opt/netspecter/tests/test_system.py
 ```
 
 ---
@@ -198,7 +206,9 @@ sudo python3 test_system.py
 ### Start everything with one command
 
 ```bash
-sudo netspecter
+sudo netspecter                  # Auto-detect language from OS locale (tr_* -> TR, others -> EN)
+sudo netspecter --lang en        # Force English (CLI, Dashboard default, Telegram bot)
+sudo netspecter --lang tr        # Force Turkish
 ```
 
 This command:
@@ -235,11 +245,12 @@ sudo netspecter-manager whitelist                                         # list
 sudo netspecter-manager whitelist-add 192.168.1.10 --description "Admin"  # add IP to DB whitelist
 sudo netspecter-manager whitelist-remove 192.168.1.10                     # remove IP from DB whitelist
 sudo netspecter-manager test                                              # inject a test Nmap alert into eve.json
+sudo netspecter-manager --lang en stats                                   # force English or Turkish (--lang tr)
 ```
 
 ### IDS-only (monitoring) mode
 
-To run in passive detection mode without modifying firewall rules, set `'enabled': False` under `blocking` in `/opt/netspecter/config.py` and restart the service.
+To run in passive detection mode without modifying firewall rules, set `'enabled': False` under `blocking` in `/opt/netspecter/src/netspecter/config.py` and restart the service.
 
 ---
 
@@ -254,12 +265,12 @@ http://<raspberry-pi-ip>:5000
 - **Login:** `admin` + the password in `/opt/netspecter/.env` (`DASHBOARD_ADMIN_PASSWORD`, or `netspecter` if initialized manually without `.env`).
 - **Account settings:** Change your username or password anytime at `/settings`.
 - **Capabilities:**
-  - Real-time alert stream via Socket.IO (attack badge, source IP, destination port, severity, signature, and one-click IP report icon 📄)
-  - Attack-type distribution (doughnut chart) & 24-hour alert timeline
-  - Active blocked IPs list with one-click **Unblock**
-  - Dynamic **Whitelist** management (add/remove IPs with descriptions)
-  - One-click **Daily Security Summary PDF** download
-  - Instant **TR / EN** language toggle
+  - Real-time alert stream via **authenticated Socket.IO** with XSS-safe rendering (attack badge, source IP, destination port, severity, signature, and one-click IP report icon 📄)
+  - Attack-type distribution (doughnut chart) & chronological 24-hour alert timeline (accurate across midnight)
+  - Active blocked IPs list with real violation counts and one-click **Unblock**
+  - Dynamic **Whitelist** management (adding an IP immediately unblocks it if currently blocked)
+  - One-click **Daily Security Summary PDF** download in the currently selected language
+  - Automatic OS-locale default (**Turkish** on `tr_*`, **English** on all other locales) with an interactive **TR / EN** switcher synced across the UI, PDF reports, and `/api/language`
 
 <details>
 <summary><b>REST API & Socket.IO Reference</b></summary>
@@ -270,19 +281,20 @@ http://<raspberry-pi-ip>:5000
 | `GET` | `/logout` | Clear session |
 | `GET` | `/` | Main dashboard UI |
 | `GET` | `/settings` | Account settings UI |
+| `POST` | `/api/language` | Persist active UI language `{lang: "en" \| "tr" \| "auto"}` |
 | `POST` | `/api/settings/change-password` | `{old_password, new_password}` (min 8 chars) |
 | `POST` | `/api/settings/change-username` | `{new_username, password}` |
 | `GET` | `/api/stats` | Summary metrics, 24h distribution, timeline, whitelist count |
 | `GET` | `/api/alerts` | Latest 200 alerts |
-| `GET` | `/api/timeline` | Minute-by-minute alert counts (last 24h) |
-| `GET` | `/api/blocked` | Currently blocked IPs |
-| `POST` | `/api/unblock/<ip>` | Unblock an IPv4/IPv6 address |
-| `GET` / `POST` | `/api/whitelist` | List whitelist / add `{ip, description}` |
-| `DELETE` | `/api/whitelist/<ip>` | Remove IP from whitelist |
-| `GET` | `/api/report/daily` | Generate & download daily PDF report |
-| `GET` | `/api/report/ip/<ip>` | Generate & download per-IP forensic PDF report |
+| `GET` | `/api/timeline` | Chronological minute-by-minute alert counts (last 24h) |
+| `GET` | `/api/blocked` | Currently blocked IPs (with real `violation_count`) |
+| `POST` | `/api/unblock/<path:ip>` | Unblock an IPv4/IPv6 address and emit live updates |
+| `GET` / `POST` | `/api/whitelist` | List whitelist / add `{ip, description}` (immediately unblocks IP if blocked) |
+| `DELETE` | `/api/whitelist/<path:ip>` | Remove IP from whitelist |
+| `GET` | `/api/report/daily?lang=en\|tr` | Generate & download daily PDF report in selected language |
+| `GET` | `/api/report/ip/<path:ip>?lang=en\|tr` | Generate & download per-IP forensic PDF report (IPv4 & IPv6) |
 
-**Socket.IO server-to-client events:** `new_alert`, `blocked_update`, `stats_update`.
+**Socket.IO server-to-client events** *(requires authenticated session)*: `new_alert`, `blocked_update`, `stats_update`.
 </details>
 
 ---
@@ -308,36 +320,40 @@ http://<raspberry-pi-ip>:5000
 | 🔴 **Critical Alert** | Suricata `severity = 1` |
 | 🟠 **High Alert** | Suricata `severity = 2` |
 
-To prevent alert fatigue, notifications for the same source IP (or the same DDoS category) are rate-limited by `NOTIFY_COOLDOWN` (default `300` seconds).
+To prevent alert fatigue, notifications for the same source IP (or the same DDoS category) are rate-limited by `NOTIFY_COOLDOWN` (default `300` seconds). All Telegram messages are HTML-escaped to prevent formatting/injection issues, localized automatically according to `NETSPECTER_LANG` / OS locale (TR or EN), and detected DDoS bursts are persisted to the MySQL `ddos_events` table.
 
 ---
 
 ## 📄 PDF & JSON Reports
 
-Reports are generated by `reporter.py` (using ReportLab with DejaVu Sans for full UTF-8 / Turkish character support) and stored in `/var/log/netspecter/reports/`:
+Reports are generated by `storage/reporter.py` (using ReportLab with DejaVu Sans for full UTF-8 / Turkish character support, falling back safely to built-in Helvetica if DejaVu is unavailable) and stored in `/var/log/netspecter/reports/`. PDF reports automatically match the active language (`en` or `tr`) selected in the Dashboard or OS locale:
 
 | Report Type | Format | Contents | Trigger |
 |---|---|---|---|
-| **Daily Security Summary** | PDF | Total 24h alerts, newly blocked IPs today, top 5 offending source IPs | Dashboard button (`/api/report/daily`) |
-| **Per-IP Forensic Report** | PDF | Total alerts & blocks for the IP, table of the last 40 alerts (timestamp, attack type, target port, severity) | 📄 button next to an alert (`/api/report/ip/<ip>`) |
+| **Daily Security Summary** | PDF (`daily_summary_YYYYMMDD.pdf` / `gunluk_ozet_YYYYMMDD.pdf`) | Total 24h alerts, newly blocked IPs today, top 5 offending source IPs | Dashboard button (`/api/report/daily?lang=en\|tr`) |
+| **Per-IP Forensic Report** | PDF (`attack_report_<ip>.pdf` / `saldiri_raporu_<ip>.pdf`) | Total alerts & blocks for the IP (IPv4 & IPv6), table of the last 40 alerts (timestamp, attack type, target port, severity) | 📄 button next to an alert (`/api/report/ip/<ip>?lang=en\|tr`) |
 | **Periodic Snapshot** | JSON | Timestamped blocker & alert counters | Every hour (`report_interval`) & on service shutdown |
 
 ---
 
 ## ⚙️ Configuration
 
-### `/opt/netspecter/config.py`
+### `/opt/netspecter/src/netspecter/config.py`
 
 | Key | Default | Description |
 |---|---|---|
+| `language` | `'auto'` | Interface language (`'auto'` = Turkish on `tr_*` OS locales, English on all others; or `'en'` / `'tr'`). Can be overridden via `NETSPECTER_LANG` or `--lang` |
 | `suricata.config_path` | `/etc/suricata/suricata.yaml` | Path to Suricata YAML config |
 | `suricata.eve_log` | `/var/log/suricata/eve.json` | Suricata EVE JSON output file |
-| `suricata.interface` | Auto-detected (`eth0`/`wlan0`) | Network interface monitored by Suricata |
+| `suricata.interface` | Auto-detected (`br0`/`eth0`/`wlan0`) | Network interface monitored by Suricata |
 | `blocking.enabled` | `True` | `True` = IPS mode (blocks via iptables); `False` = IDS-only mode |
 | `blocking.block_duration` | `3600` | Default block duration in seconds (when timed mode is active) |
 | `blocking.permanent_block_threshold` | `5` | Number of violations before an IP is permanently blocked |
 | `blocking.persist_until_manual_unblock` | `True` | `True` = keep all blocks active until manually unblocked in Dashboard/CLI; `False` = automatically expire blocks after their signature duration |
 | `blocking.whitelist` | `['127.0.0.1', '::1']` | Static whitelist (supplemented by the MySQL whitelist) |
+| `thresholds.brute_force_ssh` | `{'count': 3, 'window': 60}` | Sliding-window alert count & seconds before blocking SSH brute-force |
+| `thresholds.brute_force_ftp` | `{'count': 3, 'window': 60}` | Sliding-window alert count & seconds before blocking FTP brute-force |
+| `thresholds.brute_force_http` | `{'count': 5, 'window': 60}` | Sliding-window alert count & seconds before blocking HTTP brute-force |
 | `rule_update_interval` | `86400` | Suricata rule update interval (24h) |
 | `report_interval` | `3600` | Periodic JSON report interval (1h) |
 | `cleanup_interval` | `60` | Expired block cleanup interval (60s) |
@@ -383,43 +399,76 @@ Managed automatically by `database.py` (`init_db()` runs on startup and migrates
 
 ## 📁 Project Structure
 
-```
+```text
 NetSpecter/
-├── ids_ips.py          # Main orchestrator: iptables init, Suricata lifecycle, watchdog, background threads
-├── monitor.py          # eve.json tailer, unified alert classifier, sliding-window thresholds
-├── blocker.py          # iptables / ip6tables IDS_IPS chain manager, whitelist check, DB sync
-├── database.py         # MySQL/MariaDB layer: schema & migrations, PBKDF2 auth, queries
-├── config.py           # Central configuration
-├── dashboard.py        # Flask + Socket.IO web dashboard & REST API
-├── telegram_bot.py     # Telegram notification bot (high-severity alerts + DDoS detector)
-├── reporter.py         # ReportLab PDF generator (daily & per-IP) + JSON reports
-├── netspecter_cli.py   # `sudo netspecter` CLI launcher & live colored event viewer
-├── manager.py          # `sudo netspecter-manager` administrative CLI
-├── test_system.py      # Automated system self-test suite
-├── install.sh          # One-step installer (packages, Suricata, MariaDB, systemd, logrotate)
-├── .env.example        # Environment variables template
-├── LICENSE             # MIT License
-├── README.md           # English documentation
-├── README.tr.md        # Turkish documentation
-└── templates/
-    ├── dashboard.html  # Real-time dashboard UI (TR / EN)
-    ├── login.html      # Login page (TR / EN)
-    └── settings.html   # Account settings page
+├── README.md                          # Primary English documentation
+├── LICENSE                            # MIT License
+├── CITATION.cff                       # Academic citation metadata (GitHub Cite button)
+├── pyproject.toml                     # PEP 621 package metadata & CLI entry points
+├── requirements.txt                   # Reproducible Python dependencies
+├── .env.example                       # Environment variables template
+│
+├── src/
+│   └── netspecter/                    # Core Python package (src-layout)
+│       ├── __init__.py
+│       ├── config.py                  # Central configuration (language, Suricata, blocking, thresholds)
+│       ├── i18n.py                    # Auto-locale (TR/EN) detection & translation catalog
+│       ├── core/                      # Detection, classification & firewall enforcement
+│       │   ├── engine.py              # Orchestrator: iptables init, Suricata lifecycle, watchdog
+│       │   ├── monitor.py             # eve.json tailer, unified classifier, sliding-window thresholds
+│       │   └── blocker.py             # iptables / ip6tables IDS_IPS chain manager & DB sync
+│       ├── storage/                   # Persistence & reporting
+│       │   ├── database.py            # MySQL/MariaDB layer, schema migrations, PBKDF2 auth
+│       │   └── reporter.py            # ReportLab PDF generator (daily & per-IP) + JSON snapshots
+│       ├── web/                       # Real-time monitoring dashboard
+│       │   ├── app.py                 # Flask + Socket.IO web dashboard & REST API
+│       │   └── templates/
+│       │       ├── dashboard.html     # Live dashboard UI (EN / TR)
+│       │       ├── login.html         # Login UI (EN / TR)
+│       │       └── settings.html      # Account settings UI
+│       ├── notifications/             # External alerting integrations
+│       │   └── telegram_bot.py        # Telegram notifier (high-severity + coordinated DDoS)
+│       └── cli/                       # Operator command-line tools
+│           ├── launcher.py            # `sudo netspecter` launcher & live colored event stream
+│           └── manager.py             # `sudo netspecter-manager` admin CLI
+│
+├── scripts/
+│   └── install.sh                     # One-step Raspberry Pi / Debian provisioning script
+│
+├── deploy/
+│   ├── netspecter.service             # systemd unit file
+│   └── netspecter.logrotate           # logrotate policy
+│
+├── tests/
+│   ├── test_classifier.py             # Offline unit tests (classifier, thresholds, IP, PBKDF2, i18n)
+│   └── test_system.py                 # Live Suricata + iptables system integration self-test
+│
+└── docs/
+    ├── README.tr.md                   # Turkish documentation
+    └── figures/                       # Architecture, bridge topology & UI figures
 ```
 
 ---
 
 ## 🧪 Testing
 
-### 1. Automated self-test
+### 1. Offline unit tests (works on any machine, 13 tests)
 
 ```bash
-sudo python3 /opt/netspecter/test_system.py
+PYTHONPATH=src python3 -m unittest discover -s tests -p "test_classifier.py" -v
+```
+
+Covers unified signature classification, noise filtering, sliding-window thresholds, IPv4/IPv6 validation, PBKDF2 hashing/verification, and OS auto-locale (`tr_*` → TR, all others → EN) + runtime override behavior.
+
+### 2. Live system self-test (on target Raspberry Pi / Linux host)
+
+```bash
+sudo python3 /opt/netspecter/tests/test_system.py
 ```
 
 Verifies root privileges, Suricata binary & `eve.json` configuration, `IDS_IPS` chain setup, Python module imports, live `IPBlocker` block/unblock rule insertion and cleanup, and an end-to-end simulated Nmap alert through `AlertMonitor`.
 
-### 2. Simulated alert injection
+### 3. Simulated alert injection
 
 ```bash
 sudo netspecter-manager test
@@ -431,7 +480,7 @@ Appends a synthetic Nmap alert (`192.168.100.200`) to `/var/log/suricata/eve.jso
 sudo netspecter-manager unblock 192.168.100.200
 ```
 
-### 3. Live network testing (from a separate non-whitelisted host)
+### 4. Live network testing (from a separate non-whitelisted host)
 
 ```bash
 nmap -sS -sV <raspberry-pi-ip>                         # Port scan
@@ -447,12 +496,12 @@ hydra -l root -P passwords.txt ssh://<raspberry-pi-ip> # SSH brute force
 
 | Symptom | Resolution |
 |---|---|
-| No alerts are detected | Verify `suricata.interface` in `/opt/netspecter/config.py` matches `ip route show default`, then test with `sudo suricata -T -c /etc/suricata/suricata.yaml -i <iface>` |
+| No alerts are detected | Verify `suricata.interface` in `/opt/netspecter/src/netspecter/config.py` matches `ip route show default`, then test with `sudo suricata -T -c /etc/suricata/suricata.yaml -i <iface>` |
 | `eve.json` is not created | Check `sudo journalctl -u netspecter -n 50` and ensure `suricata-update` has downloaded rules |
 | Locked out of SSH / Dashboard | From the local Pi console, run `sudo iptables -F IDS_IPS` (and `sudo netspecter-manager unblock <your-ip>`), then add your IP via `sudo netspecter-manager whitelist-add <your-ip>` |
 | Database connection error | Check `sudo systemctl status mariadb` and confirm `DB_*` credentials in `/opt/netspecter/.env` |
 | Turkish characters broken in PDF | Install DejaVu fonts: `sudo apt install -y fonts-dejavu-core` |
-| Telegram bot does not start | Ensure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set in `/opt/netspecter/.env`; test directly with `sudo python3 /opt/netspecter/telegram_bot.py` |
+| Telegram bot does not start | Ensure `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set in `/opt/netspecter/.env`; test directly with `sudo PYTHONPATH=/opt/netspecter/src python3 -m netspecter.notifications.telegram_bot` |
 
 ---
 
@@ -461,6 +510,22 @@ hydra -l root -P passwords.txt ssh://<raspberry-pi-ip> # SSH brute force
 - **Never commit `.env`:** Keep `/opt/netspecter/.env` (and any local `.env`) out of version control (`chmod 600`). If a token or password was ever pushed to git history, revoke/rotate it immediately (e.g. via `@BotFather` → `/revoke`) and remove `.env` from tracking (`git rm --cached .env`).
 - **Whitelist your workstation:** Always add your management IP to the whitelist before testing attacks.
 - **Restrict dashboard exposure:** The Flask-SocketIO server on port `5000` is intended for LAN / management network access. If you need remote access, place it behind a VPN (e.g. WireGuard) or an HTTPS reverse proxy (Nginx/Caddy).
+
+---
+
+## 📚 Citation
+
+If you use NetSpecter or reference its architecture in academic work, please use GitHub's **"Cite this repository"** button or cite via [CITATION.cff](CITATION.cff):
+
+```bibtex
+@software{uckan2026netspecter,
+  author  = {U{\c{c}}kan, G{\"o}khan and Cica, Emir and O{\u{g}}uzay, E.},
+  title   = {{NetSpecter: An Integrated Real-Time IDS/IPS Architecture with Automated Response for Resource-Constrained Networks}},
+  year    = {2026},
+  version = {2.1.0},
+  url     = {https://github.com/DrXendria/NetSpecter}
+}
+```
 
 ---
 

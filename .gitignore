@@ -139,6 +139,9 @@ celerybeat.pid
 .envrc
 .flask_secret
 .venv
+
+# Local slide decks & working notes (figures used in docs live in docs/figures/)
+presentation/
 env/
 venv/
 ENV/
